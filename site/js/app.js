@@ -1,0 +1,235 @@
+import { createGame } from './game.js';
+import { emojiImage, pickEmoji } from './emoji.js';
+import { entriesOn, loadLog, mergeLogs, newEntry, saveLog } from './store.js';
+import { hideParty, showParty } from './party.js';
+import { ding, fanfare, forgetWaitingSound, unlockSound } from './sound.js';
+import { renderStats } from './stats.js';
+import { exchange, readFamilyCode } from './sync.js';
+
+const MEMORY_MS = 2000; // how long a done icon shows its emoji
+
+const doneList = document.querySelector('#done');
+const nexts = ['pee', 'poop'].map((type) => ({ type, next: document.getElementById(type) }));
+const party = document.querySelector('#party');
+const stats = document.querySelector('#stats');
+const syncMark = document.querySelector('#sync');
+
+const game = createGame();
+let entries = loadLog(localStorage);
+saveLog(localStorage, entries); // keeps ids that were just handed out
+const fingers = new Map(); // fingers that went down on a next icon, with its type
+let ticker;
+let partyTimer;
+let wakeLock;
+let shownDay;
+let syncing = false;
+let syncAgain = false;
+let surprise; // the emoji waiting behind the active icon
+
+function wiggle(element) {
+  element.animate(
+    [0, -8, 8, -5, 5, 0].map((angle) => ({ transform: `rotate(${angle}deg)` })),
+    { duration: 400 },
+  );
+}
+
+function doneTile({ type, emoji }) {
+  const tile = document.createElement('div');
+  tile.className = `tile done ${type}`;
+  const addImage = (className, src, alt = '') => {
+    const image = document.createElement('img');
+    Object.assign(image, { className, src, alt, draggable: false });
+    tile.append(image);
+  };
+  addImage('done-icon', `img/${type}.svg`, `Done: ${type}`);
+  if (emoji) addImage('memory', emojiImage(emoji)); // missing in the oldest entries
+  addImage('star', emojiImage('⭐'));
+  return tile;
+}
+
+// Quiet on purpose: a look back at the emoji, not a second celebration.
+function showMemory(tile) {
+  if (tile.classList.contains('remembering')) return;
+  wiggle(tile);
+  if (!tile.querySelector('.memory')) return;
+  tile.classList.add('remembering');
+  setTimeout(() => tile.classList.remove('remembering'), MEMORY_MS);
+}
+
+// Pee and poop mixed, newest first.
+function renderLog() {
+  shownDay = new Date().toDateString();
+  doneList.replaceChildren(...entriesOn(entries).reverse().map(doneTile));
+  doneList.scrollTop = 0;
+  renderStats(stats.querySelector('tbody'), entries);
+}
+
+// The screen must not switch off while the icon waits for the child.
+async function keepScreenOn() {
+  try {
+    const lock = await navigator.wakeLock?.request('screen');
+    if (game.phase === 'active') wakeLock = lock;
+    else lock?.release();
+  } catch { /* not allowed, for example in battery saver */ }
+}
+
+function update() {
+  for (const { type, next } of nexts) {
+    next.classList.toggle('holding', game.phase === 'holding' && game.type === type);
+    next.classList.toggle('active', game.phase === 'active' && game.type === type);
+  }
+  clearInterval(ticker);
+  if (game.phase === 'holding' || game.phase === 'active') ticker = setInterval(tick, 50);
+  if (game.phase !== 'active') {
+    wakeLock?.release();
+    wakeLock = undefined;
+  }
+}
+
+function tick() {
+  if (!game.tick()) return;
+  update();
+  if (game.phase === 'active') {
+    surprise = pickEmoji(entries);
+    new Image().src = emojiImage(surprise); // loaded before the child taps
+    ding();
+    keepScreenOn();
+  }
+}
+
+const SYNC_MARKS = {
+  shared: ['✓', 'Shared'],
+  waiting: ['…', 'Not shared yet, will try again'],
+  noCode: ['!', 'Not shared: open the family link on this phone'],
+};
+
+function showSync(state) {
+  [syncMark.textContent, syncMark.ariaLabel] = SYNC_MARKS[state];
+}
+
+async function sync() {
+  const code = readFamilyCode();
+  if (!code) {
+    showSync('noCode');
+    return;
+  }
+  if (syncing) {
+    syncAgain = true;
+    return;
+  }
+  syncing = true;
+  try {
+    const shared = await exchange(code, entries.filter((entry) => !entry.synced));
+    if (shared) {
+      const before = entries.length;
+      entries = mergeLogs(entries, shared.map((entry) => ({ ...entry, synced: true })));
+      saveLog(localStorage, entries);
+      // During a celebration the log is drawn when it ends.
+      if (entries.length !== before && game.phase !== 'celebrating') renderLog();
+    }
+    showSync(shared ? 'shared' : 'noCode');
+  } catch (error) {
+    console.warn('Not shared yet', error);
+    showSync('waiting');
+  } finally {
+    syncing = false;
+  }
+  if (syncAgain) {
+    syncAgain = false;
+    sync();
+  }
+}
+
+function celebrate() {
+  // Saved before the party, so closing the app halfway loses nothing.
+  entries.push(newEntry(game.type, surprise));
+  saveLog(localStorage, entries);
+  sync();
+  navigator.storage?.persist?.();
+  update();
+  const duration = showParty(party, game.type, surprise);
+  fanfare(game.type);
+  navigator.vibrate?.(game.type === 'poop' ? [80, 60, 160] : 80);
+  partyTimer = setTimeout(endParty, duration);
+}
+
+function endParty() {
+  clearTimeout(partyTimer);
+  hideParty(party);
+  game.reset();
+  update();
+  renderLog();
+}
+
+const isTouched = (type) => [...fingers.values()].includes(type);
+
+for (const { type, next } of nexts) {
+  next.addEventListener('pointerdown', (event) => {
+    // Reacts on touch down: toddlers press and slide rather than tap. The parent's
+    // fingers must have left the icon first.
+    if (!isTouched(type) && game.tap(type)) {
+      celebrate();
+      return;
+    }
+    fingers.set(event.pointerId, type);
+    if (game.startHold(type)) update();
+  });
+}
+
+function liftFinger(event) {
+  if (event.type === 'pointerup') unlockSound();
+  const type = fingers.get(event.pointerId);
+  fingers.delete(event.pointerId);
+  if (!type || isTouched(type)) return;
+  if (game.type === type && game.endHold()) update();
+  if (game.phase === 'idle') wiggle(document.getElementById(type));
+}
+window.addEventListener('pointerup', liftFinger);
+window.addEventListener('pointercancel', liftFinger);
+
+doneList.addEventListener('click', (event) => {
+  const tile = event.target.closest('.done');
+  if (tile) showMemory(tile);
+});
+
+document.querySelector('#open-stats').addEventListener('click', () => stats.showModal());
+document.querySelector('#close-stats').addEventListener('click', () => stats.close());
+stats.addEventListener('click', (event) => {
+  // A click on the dialog itself may be its padding; outside its box is the backdrop.
+  const box = stats.getBoundingClientRect();
+  const inside = event.clientX >= box.left && event.clientX <= box.right
+    && event.clientY >= box.top && event.clientY <= box.bottom;
+  if (event.target === stats && !inside) stats.close();
+});
+
+// A long press must not open the browser's menu.
+window.addEventListener('contextmenu', (event) => event.preventDefault());
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    fingers.clear();
+    forgetWaitingSound();
+    endParty();
+  } else {
+    // Another tab may have added entries, and it may be a new day.
+    entries = mergeLogs(entries, loadLog(localStorage));
+    renderLog();
+    sync();
+  }
+});
+
+// Left open past midnight.
+setInterval(() => {
+  if (game.phase === 'idle' && shownDay !== new Date().toDateString()) renderLog();
+}, 60_000);
+
+window.addEventListener('online', sync);
+window.addEventListener('hashchange', sync); // the family link was opened while the app was open
+
+renderLog();
+sync();
+
+// Off during local development, where cached files would hide changes. Add ?sw to test it.
+if (location.protocol === 'https:' || location.search === '?sw') {
+  navigator.serviceWorker?.register('sw.js').catch((error) => console.error('No offline support', error));
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thepoopscore",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "preview_urls": false,
+  "assets": { "directory": "site", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "thepoopscore", "database_id": "5b2d3453-6f37-4ea6-a6de-6e44923f42f2" }]
+  // The family code is the secret FAMILY_CODE. Never write it in this public repository.
+}

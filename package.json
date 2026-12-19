@@ -1,0 +1,16 @@
+{
+  "name": "thepoopscore",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "wrangler d1 migrations apply thepoopscore --local && wrangler dev --ip 0.0.0.0 --port 8090 --var FAMILY_CODE:local",
+    "test": "node --test 'tests/unit/*.test.js'",
+    "test:e2e": "playwright test",
+    "verify": "npm test && npm run test:e2e",
+    "start:e2e": "rm -rf .wrangler/e2e && wrangler d1 migrations apply thepoopscore --local --persist-to .wrangler/e2e && wrangler dev --ip 127.0.0.1 --port 8123 --persist-to .wrangler/e2e --var FAMILY_CODE:test-code"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "wrangler": "^4.176.0"
+  }
+}

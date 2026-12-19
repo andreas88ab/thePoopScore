@@ -1,0 +1,156 @@
+import { expect, test } from '@playwright/test';
+
+// Real touch input, held for as long as the test needs.
+async function touchNext(page, type = 'poop') {
+  const session = await page.context().newCDPSession(page);
+  const box = await page.locator(`#${type}`).boundingBox();
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return {
+    down: () => send('touchStart', [point]),
+    up: () => send('touchEnd', []),
+  };
+}
+
+test('hold, tap, celebrate once, and keep the new icon', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await page.goto('/');
+  const next = page.locator('#poop');
+  const party = page.locator('#party');
+  const done = page.locator('.done');
+  const touch = await touchNext(page);
+
+  await touch.down();
+  await expect(next).toHaveClass(/active/);
+  await touch.up();
+  await expect(party).toBeHidden();
+
+  await touch.down();
+  await touch.up();
+  await expect(party).toBeVisible();
+  const emoji = await page.locator('.surprise img').getAttribute('src');
+  await expect(party).toBeHidden({ timeout: 6000 });
+  await expect(done).toHaveCount(1);
+  await expect(next).not.toHaveClass(/active/);
+
+  await next.tap();
+  await done.tap();
+  await expect(party).toBeHidden();
+
+  await page.reload();
+  await expect(done).toHaveCount(1);
+
+  const memory = done.locator('.memory');
+  await expect(memory).toBeHidden();
+  await done.tap();
+  await expect(memory).toBeVisible();
+  await expect(memory).toHaveAttribute('src', emoji);
+  await expect(memory).toBeHidden();
+  await expect(party).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('an early release never activates', async ({ page }) => {
+  await page.goto('/');
+  const next = page.locator('#poop');
+  const touch = await touchNext(page);
+
+  await touch.down();
+  await expect(next).toHaveClass(/holding/);
+  await page.waitForTimeout(2000);
+  await touch.up();
+  await expect(next).not.toHaveClass(/holding/);
+  await page.waitForTimeout(1500);
+  await expect(next).not.toHaveClass(/active/);
+
+  await expect(page.locator('.done')).toHaveCount(0);
+});
+
+test('done icons are mixed, newest first', async ({ page }) => {
+  await page.addInitScript(() => {
+    const entries = ['pee', 'pee', 'poop'].map((type, i) => ({ at: Date.now() + i, type, emoji: '🐶' }));
+    localStorage.setItem('thepoopscore:log', JSON.stringify({ version: 1, entries }));
+  });
+  await page.goto('/');
+  await expect(page.locator('.done')).toHaveClass([/poop/, /pee/, /pee/]);
+});
+
+test('two phones share one log, also after being offline', async ({ browser }) => {
+  const first = await (await browser.newContext()).newPage();
+  const second = await (await browser.newContext()).newPage();
+  await first.addInitScript(() => {
+    // An entry from before sharing existed.
+    const log = JSON.stringify({ version: 1, entries: [{ at: Date.now(), type: 'poop', emoji: '🐶' }] });
+    if (!localStorage.getItem('thepoopscore:log')) localStorage.setItem('thepoopscore:log', log);
+  });
+
+  await first.goto('/#code=test-code');
+  await expect(first.locator('#sync')).toHaveText('✓');
+  expect(first.url()).not.toContain('code');
+  await second.goto('/#code=test-code');
+  await expect(second.locator('.done')).toHaveCount(1);
+
+  await second.context().setOffline(true);
+  const touch = await touchNext(second);
+  await touch.down();
+  await expect(second.locator('#poop')).toHaveClass(/active/);
+  await touch.up();
+  await touch.down();
+  await touch.up();
+  await expect(second.locator('#sync')).toHaveText('…');
+  await second.context().setOffline(false);
+  await expect(second.locator('#sync')).toHaveText('✓');
+
+  await first.reload();
+  await expect(first.locator('.done')).toHaveCount(2);
+  await first.reload();
+  await expect(first.locator('#sync')).toHaveText('✓');
+  await expect(first.locator('.done')).toHaveCount(2);
+});
+
+test('the shared log is closed without the right family code', async ({ page, request }) => {
+  const post = (code, data = { entries: [] }) =>
+    request.post('/api/sync', { data, headers: code ? { Authorization: `Bearer ${code}` } : {} });
+  expect((await post()).status()).toBe(401);
+  expect((await post('wrong')).status()).toBe(401);
+  expect((await post('test-code', { entries: [{ id: 'x' }] })).status()).toBe(400);
+
+  await page.goto('/#code=wrong');
+  await expect(page.locator('#sync')).toHaveText('!');
+});
+
+test('pee has its own icon and leaves the poop icon alone', async ({ page }) => {
+  await page.goto('/');
+  const touch = await touchNext(page, 'pee');
+  await touch.down();
+  await expect(page.locator('#pee')).toHaveClass(/active/);
+  await expect(page.locator('#poop')).not.toHaveClass(/active/);
+  await touch.up();
+
+  await page.locator('#poop').tap();
+  await expect(page.locator('#party')).toBeHidden();
+
+  await touch.down();
+  await touch.up();
+  await expect(page.locator('#party')).toBeVisible();
+  await expect(page.locator('.done.pee')).toHaveCount(1);
+  await expect(page.locator('.done.poop')).toHaveCount(0);
+});
+
+test('statistics show the totals and each day', async ({ page }) => {
+  await page.addInitScript(() => {
+    const day = 24 * 60 * 60 * 1000;
+    const entries = [['pee', 1], ['poop', 1], ['pee', 0], ['pee', 0]]
+      .map(([type, daysAgo]) => ({ at: Date.now() - daysAgo * day, type, emoji: '🐶' }));
+    localStorage.setItem('thepoopscore:log', JSON.stringify({ version: 1, entries }));
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Statistics' }).tap();
+  const numbers = page.locator('#stats tbody tr');
+  await expect(numbers).toHaveText([/^Total31$/, /20$/, /11$/]);
+  await page.getByRole('button', { name: 'Close' }).tap();
+  await expect(page.locator('#stats')).toBeHidden();
+});
