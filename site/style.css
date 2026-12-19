@@ -79,7 +79,10 @@ body {
   transition: stroke-dashoffset 0.25s, opacity 0.25s;
 }
 /* Keep the duration equal to HOLD_MS in js/game.js. */
-.next.holding .ring circle { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset 3s linear; }
+.holding .ring circle { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset 3s linear; }
+
+/* Red: this hold removes. */
+.done .ring circle { stroke: #c62828; }
 
 @keyframes bounce {
   from { transform: translateY(5%) scale(1.05, 0.95); }
@@ -154,6 +157,23 @@ body {
   -webkit-user-select: text; /* without it, Safari does not accept typing */
 }
 #connect [type="submit"] { border: 0; background: #6b5544; color: #fff; font-weight: 700; }
+
+#remove { text-align: center; }
+#remove img { width: 96px; height: 96px; }
+#remove p { margin: 8px 0; }
+#remove-title { font-size: 22px; font-weight: 700; }
+#remove .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+#remove button {
+  min-height: 56px;
+  border: 0;
+  border-radius: 12px;
+  background: #f3dfb4;
+  color: #4a3829;
+  font: inherit;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+#remove .confirm { background: #b3261e; color: #fff; }
 
 #party { position: fixed; inset: 0; overflow: hidden; background: #fff3d6e6; touch-action: none; }
 #party[hidden] { display: none; }

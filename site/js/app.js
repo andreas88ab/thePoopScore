@@ -1,6 +1,6 @@
-import { createGame } from './game.js';
+import { HOLD_MS, createGame } from './game.js';
 import { emojiImage, pickEmoji } from './emoji.js';
-import { entriesOn, loadLog, mergeLogs, newEntry, saveLog } from './store.js';
+import { entriesOn, loadLog, mergeLogs, newEntry, removeEntry, saveLog } from './store.js';
 import { hideParty, showParty } from './party.js';
 import { playSound, retrySound, stopSound } from './sound.js';
 import { renderStats } from './stats.js';
@@ -13,6 +13,7 @@ const nexts = ['pee', 'poop'].map((type) => ({ type, next: document.getElementBy
 const party = document.querySelector('#party');
 const stats = document.querySelector('#stats');
 const connect = document.querySelector('#connect');
+const removal = document.querySelector('#remove');
 const syncMark = document.querySelector('#sync');
 
 const game = createGame();
@@ -22,6 +23,7 @@ const fingers = new Map(); // fingers that went down on a next icon, with its ty
 let ticker;
 let partyTimer;
 let wakeLock;
+let removeHold = null; // an ongoing hold on a done icon
 let shownDay;
 let syncing = false;
 let syncAgain = false;
@@ -34,7 +36,7 @@ function wiggle(element) {
   );
 }
 
-function doneTile({ type, emoji }) {
+function doneTile({ id, at, type, emoji }) {
   const tile = document.createElement('div');
   tile.className = `tile done ${type}`;
   const addImage = (className, src, alt = '') => {
@@ -45,7 +47,41 @@ function doneTile({ type, emoji }) {
   addImage('done-icon', `img/${type}.svg`, `Done: ${type}`);
   if (emoji) addImage('memory', emojiImage(emoji)); // missing in the oldest entries
   addImage('star', emojiImage('⭐'));
+  tile.append(document.querySelector('.ring').cloneNode(true));
+  tile.addEventListener('pointerdown', (event) => startRemoveHold(event, tile, { id, at, type }));
   return tile;
+}
+
+function startRemoveHold({ pointerId }, tile, entry) {
+  if (removeHold || game.phase !== 'idle') return;
+  tile.classList.add('holding');
+  const timer = setTimeout(() => {
+    cancelRemoveHold();
+    if (tile.isConnected) askToRemove(entry); // the log may have been redrawn meanwhile
+  }, HOLD_MS);
+  removeHold = { pointerId, tile, timer };
+}
+
+function cancelRemoveHold() {
+  if (!removeHold) return;
+  clearTimeout(removeHold.timer);
+  removeHold.tile.classList.remove('holding');
+  removeHold = null;
+}
+
+// Asks first: a toddler can easily hold an icon for 3 seconds.
+function askToRemove({ id, at, type }) {
+  removal.querySelector('img').src = `img/${type}.svg`;
+  removal.querySelector('#remove-time').textContent =
+    new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  removal.querySelector('.confirm').onclick = () => {
+    removal.close();
+    entries = removeEntry(entries, id);
+    saveLog(localStorage, entries);
+    renderLog();
+    sync();
+  };
+  removal.showModal();
 }
 
 // Quiet on purpose: a look back at the emoji, not a second celebration.
@@ -123,11 +159,12 @@ async function sync() {
   try {
     const shared = await exchange(code, entries.filter((entry) => !entry.synced));
     if (shared) {
-      const before = entries.length;
+      const visibleIds = () => entries.filter((entry) => !entry.removed).map((entry) => entry.id).join();
+      const before = visibleIds();
       entries = mergeLogs(entries, shared.map((entry) => ({ ...entry, synced: true })));
       saveLog(localStorage, entries);
       // During a celebration the log is drawn when it ends.
-      if (entries.length !== before && game.phase !== 'celebrating') renderLog();
+      if (visibleIds() !== before && game.phase !== 'celebrating') renderLog();
     }
     showSync(shared ? 'shared' : 'noCode');
   } catch (error) {
@@ -179,6 +216,7 @@ for (const { type, next } of nexts) {
 }
 
 function liftFinger(event) {
+  if (event.pointerId === removeHold?.pointerId) cancelRemoveHold();
   if (event.type === 'pointerup') retrySound();
   const type = fingers.get(event.pointerId);
   fingers.delete(event.pointerId);
@@ -207,8 +245,8 @@ connect.querySelector('form').addEventListener('submit', (event) => {
   sync();
 });
 
-for (const sheet of [stats, connect]) {
-  sheet.querySelector('.close').addEventListener('click', () => sheet.close());
+for (const sheet of [stats, connect, removal]) {
+  sheet.querySelector('.close, .keep').addEventListener('click', () => sheet.close());
   sheet.addEventListener('click', (event) => {
     // A click on the sheet itself may be its padding; outside its box is the backdrop.
     const box = sheet.getBoundingClientRect();
@@ -226,6 +264,8 @@ window.addEventListener('contextmenu', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     fingers.clear();
+    cancelRemoveHold();
+    removal.close();
     stopSound();
     endParty();
   } else {

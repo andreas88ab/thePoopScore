@@ -24,6 +24,8 @@ A potty-training reward app for a 2-year-old, shared between the parents' phones
 4. The active state ends after 3 minutes, or when the app is put away. It is never saved.
 5. The child can trigger the celebration without help.
 6. The child never has to read anything.
+7. Entries are only marked as removed, never deleted, so that every phone learns about it. Removing takes a
+   3-second hold and a confirmation.
 
 ## Working agreement
 - The user is the product owner: plan first, and wait for approval before writing code.
