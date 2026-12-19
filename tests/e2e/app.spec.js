@@ -17,15 +17,29 @@ test('hold, tap, celebrate once, and keep the new icon', async ({ page }) => {
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
 
+  await page.addInitScript(() => {
+    window.played = [];
+    const play = HTMLMediaElement.prototype.play;
+    const listening = new WeakSet();
+    HTMLMediaElement.prototype.play = function () {
+      if (!listening.has(this)) {
+        this.addEventListener('playing', () => window.played.push(this.duration.toFixed(2)));
+        listening.add(this);
+      }
+      return play.call(this);
+    };
+  });
   await page.goto('/');
   const next = page.locator('#poop');
   const party = page.locator('#party');
   const done = page.locator('.done');
+  const played = () => page.evaluate(() => window.played);
   const touch = await touchNext(page);
 
   await touch.down();
   await expect(next).toHaveClass(/active/);
   await touch.up();
+  await expect.poll(played).toEqual(['0.70']);
   await expect(party).toBeHidden();
 
   await touch.down();
@@ -35,6 +49,7 @@ test('hold, tap, celebrate once, and keep the new icon', async ({ page }) => {
   await expect(party).toBeHidden({ timeout: 6000 });
   await expect(done).toHaveCount(1);
   await expect(next).not.toHaveClass(/active/);
+  expect(await played()).toEqual(['0.70', '1.85']); // ding, then the poop tune, once each
 
   await next.tap();
   await done.tap();

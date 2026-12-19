@@ -2,7 +2,7 @@ import { createGame } from './game.js';
 import { emojiImage, pickEmoji } from './emoji.js';
 import { entriesOn, loadLog, mergeLogs, newEntry, saveLog } from './store.js';
 import { hideParty, showParty } from './party.js';
-import { ding, fanfare, forgetWaitingSound, unlockSound } from './sound.js';
+import { playSound, retrySound, stopSound } from './sound.js';
 import { renderStats } from './stats.js';
 import { codeFrom, exchange, readFamilyCode, saveFamilyCode } from './sync.js';
 
@@ -93,7 +93,7 @@ function tick() {
   if (game.phase === 'active') {
     surprise = pickEmoji(entries);
     new Image().src = emojiImage(surprise); // loaded before the child taps
-    ding();
+    playSound('ding');
     keepScreenOn();
   }
 }
@@ -150,7 +150,7 @@ function celebrate() {
   navigator.storage?.persist?.();
   update();
   const duration = showParty(party, game.type, surprise);
-  fanfare(game.type);
+  playSound(game.type);
   navigator.vibrate?.(game.type === 'poop' ? [80, 60, 160] : 80);
   partyTimer = setTimeout(endParty, duration);
 }
@@ -179,7 +179,7 @@ for (const { type, next } of nexts) {
 }
 
 function liftFinger(event) {
-  if (event.type === 'pointerup') unlockSound();
+  if (event.type === 'pointerup') retrySound();
   const type = fingers.get(event.pointerId);
   fingers.delete(event.pointerId);
   if (!type || isTouched(type)) return;
@@ -187,7 +187,7 @@ function liftFinger(event) {
   if (game.phase === 'idle') wiggle(document.getElementById(type));
 }
 window.addEventListener('pointerup', liftFinger);
-window.addEventListener('touchend', unlockSound); // iPhones may not unlock sound on pointerup
+window.addEventListener('touchend', retrySound); // iPhones may not allow sound on pointerup
 window.addEventListener('pointercancel', liftFinger);
 
 doneList.addEventListener('click', (event) => {
@@ -226,7 +226,7 @@ window.addEventListener('contextmenu', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     fingers.clear();
-    forgetWaitingSound();
+    stopSound();
     endParty();
   } else {
     // Another tab may have added entries, and it may be a new day.
