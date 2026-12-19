@@ -1,12 +1,14 @@
 # The Poop Score
 
-A potty-training reward app for a 2-year-old, shared between the parents' Android phones.
+A potty-training reward app for a 2-year-old, shared between the parents' phones, Android and iPhone.
 
 ## Stack
 - Plain HTML, CSS and JavaScript modules in `site/`. No framework, build step or runtime dependencies.
 - Each phone keeps the log in localStorage, so everything works offline. `site/js/sync.js` shares it.
 - `worker/index.js` is a Cloudflare Worker with one endpoint, storing the shared log in D1.
 - Access is one family code: the secret `FAMILY_CODE`, given to phones in a `#code=` link.
+- iPhone apps on the Home Screen do not share storage with Safari, so `sync.js` hands the code over in the address.
+  They cannot vibrate. Tapping `!` in the corner lets a parent paste the family link on any phone.
 - Database changes only as new files in `migrations/`.
 - Hosted on Cloudflare Workers, deployed by GitHub Actions from `main`.
 - `site/js/game.js` holds the reward rules, free of DOM code.

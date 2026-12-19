@@ -4,7 +4,7 @@ import { entriesOn, loadLog, mergeLogs, newEntry, saveLog } from './store.js';
 import { hideParty, showParty } from './party.js';
 import { ding, fanfare, forgetWaitingSound, unlockSound } from './sound.js';
 import { renderStats } from './stats.js';
-import { exchange, readFamilyCode } from './sync.js';
+import { codeFrom, exchange, readFamilyCode, saveFamilyCode } from './sync.js';
 
 const MEMORY_MS = 2000; // how long a done icon shows its emoji
 
@@ -12,6 +12,7 @@ const doneList = document.querySelector('#done');
 const nexts = ['pee', 'poop'].map((type) => ({ type, next: document.getElementById(type) }));
 const party = document.querySelector('#party');
 const stats = document.querySelector('#stats');
+const connect = document.querySelector('#connect');
 const syncMark = document.querySelector('#sync');
 
 const game = createGame();
@@ -100,11 +101,12 @@ function tick() {
 const SYNC_MARKS = {
   shared: ['✓', 'Shared'],
   waiting: ['…', 'Not shared yet, will try again'],
-  noCode: ['!', 'Not shared: open the family link on this phone'],
+  noCode: ['!', 'Not shared: connect this phone'],
 };
 
 function showSync(state) {
   [syncMark.textContent, syncMark.ariaLabel] = SYNC_MARKS[state];
+  syncMark.disabled = state !== 'noCode';
 }
 
 async function sync() {
@@ -185,6 +187,7 @@ function liftFinger(event) {
   if (game.phase === 'idle') wiggle(document.getElementById(type));
 }
 window.addEventListener('pointerup', liftFinger);
+window.addEventListener('touchend', unlockSound); // iPhones may not unlock sound on pointerup
 window.addEventListener('pointercancel', liftFinger);
 
 doneList.addEventListener('click', (event) => {
@@ -193,17 +196,32 @@ doneList.addEventListener('click', (event) => {
 });
 
 document.querySelector('#open-stats').addEventListener('click', () => stats.showModal());
-document.querySelector('#close-stats').addEventListener('click', () => stats.close());
-stats.addEventListener('click', (event) => {
-  // A click on the dialog itself may be its padding; outside its box is the backdrop.
-  const box = stats.getBoundingClientRect();
-  const inside = event.clientX >= box.left && event.clientX <= box.right
-    && event.clientY >= box.top && event.clientY <= box.bottom;
-  if (event.target === stats && !inside) stats.close();
+syncMark.addEventListener('click', () => connect.showModal());
+
+connect.querySelector('form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = connect.querySelector('input');
+  saveFamilyCode(codeFrom(input.value));
+  input.value = '';
+  connect.close();
+  sync();
 });
 
+for (const sheet of [stats, connect]) {
+  sheet.querySelector('.close').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('click', (event) => {
+    // A click on the sheet itself may be its padding; outside its box is the backdrop.
+    const box = sheet.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right
+      && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (event.target === sheet && !inside) sheet.close();
+  });
+}
+
 // A long press must not open the browser's menu.
-window.addEventListener('contextmenu', (event) => event.preventDefault());
+window.addEventListener('contextmenu', (event) => {
+  if (!event.target.closest('input')) event.preventDefault(); // pasting needs it
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
