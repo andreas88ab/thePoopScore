@@ -4,13 +4,34 @@
 
 const CODE_KEY = 'thepoopscore:family-code';
 
+// Only Apple's browsers have navigator.standalone: true in an app on the Home Screen,
+// false in Safari. The two do not share storage, so the app has to be handed the code.
+const inSafari = () => navigator.standalone === false;
+const inAppleApp = () => navigator.standalone === true;
+
+/** The code in a family link, or the text itself if it is a bare code. */
+export function codeFrom(text) {
+  return text.match(/[#&?]code=([^&\s]+)/)?.[1] ?? text.trim();
+}
+
+export const saveFamilyCode = (code) => localStorage.setItem(CODE_KEY, code);
+
 export function readFamilyCode() {
-  const code = new URLSearchParams(location.hash.slice(1)).get('code');
-  if (code) {
-    localStorage.setItem(CODE_KEY, code);
-    history.replaceState(null, '', location.pathname + location.search);
+  const saved = localStorage.getItem(CODE_KEY);
+  if (inSafari()) {
+    // "Add to Home Screen" saves the address as it stands, code included, unless a
+    // manifest names another start address.
+    document.querySelector('link[rel="manifest"]')?.remove();
+    if (saved && !location.hash) history.replaceState(null, '', `#code=${saved}`);
   }
-  return localStorage.getItem(CODE_KEY);
+  if (!location.hash.includes('code=')) return saved;
+
+  const code = codeFrom(location.hash);
+  if (!inSafari()) history.replaceState(null, '', location.pathname + location.search);
+  // An Apple app starts with the same link every time. It must not undo a newer code.
+  if (inAppleApp() && saved) return saved;
+  saveFamilyCode(code);
+  return code;
 }
 
 /** Sends entries and returns the whole shared log, or null if the code was rejected. */

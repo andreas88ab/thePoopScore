@@ -29,6 +29,8 @@ function request(notes) {
 /** Call when a touch ends. */
 export async function unlockSound() {
   try {
+    // On iPhone, play in silent mode too, as Android does.
+    if (!context && navigator.audioSession) navigator.audioSession.type = 'playback';
     context ??= new AudioContext();
     if (context.state !== 'running') await context.resume();
     if (waiting) play(waiting);

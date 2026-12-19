@@ -154,3 +154,39 @@ test('statistics show the totals and each day', async ({ page }) => {
   await page.getByRole('button', { name: 'Close' }).tap();
   await expect(page.locator('#stats')).toBeHidden();
 });
+
+test('an iPhone app on the Home Screen gets the family code from Safari', async ({ browser }) => {
+  const open = async (standalone, url) => {
+    const page = await (await browser.newContext()).newPage();
+    await page.addInitScript((value) => {
+      Object.defineProperty(navigator, 'standalone', { value });
+    }, standalone);
+    await page.goto(url);
+    return page;
+  };
+
+  const safari = await open(false, '/#code=test-code');
+  await expect(safari.locator('#sync')).toHaveText('✓');
+  await expect(safari.locator('link[rel="manifest"]')).toHaveCount(0);
+  expect(safari.url()).toContain('#code=test-code');
+
+  // The app has its own empty storage and starts with the address Safari showed.
+  const app = await open(true, safari.url());
+  await expect(app.locator('#sync')).toHaveText('✓');
+
+  // A newer code is not undone by the old start address.
+  await app.evaluate(() => localStorage.setItem('thepoopscore:family-code', 'newer'));
+  await app.goto('about:blank');
+  await app.goto(safari.url());
+  await expect(app.locator('#sync')).toHaveText('!');
+  expect(await app.evaluate(() => localStorage.getItem('thepoopscore:family-code'))).toBe('newer');
+});
+
+test('a phone can be connected by pasting the family link', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#sync').tap();
+  await page.getByLabel(/Paste the family link/).fill('https://example.com/#code=test-code');
+  await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+  await expect(page.locator('#sync')).toHaveText('✓');
+  await expect(page.locator('#connect')).toBeHidden();
+});
