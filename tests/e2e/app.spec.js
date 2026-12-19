@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 // Real touch input, held for as long as the test needs.
-async function touchNext(page, type = 'poop') {
+const touchNext = (page, type = 'poop') => touchOn(page, page.locator(`#${type}`));
+
+async function touchOn(page, locator) {
   const session = await page.context().newCDPSession(page);
-  const box = await page.locator(`#${type}`).boundingBox();
+  const box = await locator.boundingBox();
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
   return {
@@ -49,7 +51,7 @@ test('hold, tap, celebrate once, and keep the new icon', async ({ page }) => {
   await expect(party).toBeHidden({ timeout: 6000 });
   await expect(done).toHaveCount(1);
   await expect(next).not.toHaveClass(/active/);
-  expect(await played()).toEqual(['0.70', '1.85']); // ding, then the poop tune, once each
+  await expect.poll(played).toEqual(['0.70', '1.85']); // ding, then the poop tune, once each
 
   await next.tap();
   await done.tap();
@@ -124,6 +126,22 @@ test('two phones share one log, also after being offline', async ({ browser }) =
   await first.reload();
   await expect(first.locator('#sync')).toHaveText('✓');
   await expect(first.locator('.done')).toHaveCount(2);
+
+  // Removed on one phone while offline, gone on both.
+  await second.reload();
+  await expect(second.locator('#sync')).toHaveText('✓');
+  await second.context().setOffline(true);
+  const wrong = await touchOn(second, second.locator('.done').first());
+  await wrong.down();
+  await second.getByRole('button', { name: 'Remove' }).waitFor();
+  await wrong.up();
+  await second.getByRole('button', { name: 'Remove' }).tap();
+  await expect(second.locator('.done')).toHaveCount(1);
+  await second.context().setOffline(false);
+  await expect(second.locator('#sync')).toHaveText('✓');
+  await expect(second.locator('.done')).toHaveCount(1);
+  await first.reload();
+  await expect(first.locator('.done')).toHaveCount(1);
 });
 
 test('the shared log is closed without the right family code', async ({ page, request }) => {
@@ -204,4 +222,41 @@ test('a phone can be connected by pasting the family link', async ({ page }) => 
   await page.getByRole('button', { name: 'Connect', exact: true }).tap();
   await expect(page.locator('#sync')).toHaveText('✓');
   await expect(page.locator('#connect')).toBeHidden();
+});
+
+test('a done icon is removed only after a full hold and a confirmation', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const entries = ['pee', 'poop'].map((type, i) => ({ at: Date.now() + i, type, emoji: '🐶' }));
+    localStorage.setItem('thepoopscore:log', JSON.stringify({ version: 1, entries }));
+  });
+  await page.reload();
+  const poop = page.locator('.done.poop');
+  const question = page.locator('#remove');
+  const touch = await touchOn(page, poop);
+
+  await touch.down();
+  await expect(poop).toHaveClass(/holding/);
+  await page.waitForTimeout(2000);
+  await touch.up();
+  await expect(poop).not.toHaveClass(/holding/);
+  await page.waitForTimeout(1500);
+  await expect(question).toBeHidden();
+
+  await touch.down();
+  await expect(question).toBeVisible();
+  await touch.up();
+  await expect(question).toBeVisible();
+  await page.getByRole('button', { name: 'Keep' }).tap();
+  await expect(page.locator('.done')).toHaveCount(2);
+
+  await touch.down();
+  await expect(question).toBeVisible();
+  await touch.up();
+  await page.getByRole('button', { name: 'Remove' }).tap();
+  await expect(page.locator('.done')).toHaveClass([/pee/]);
+  await page.reload();
+  await expect(page.locator('.done')).toHaveClass([/pee/]);
+  await page.getByRole('button', { name: 'Statistics' }).tap();
+  await expect(page.locator('#stats .total')).toHaveText('Total10');
 });

@@ -18,6 +18,7 @@ const isValid = (entry) =>
   /^[0-9a-f]{32}$/.test(entry?.id)
   && Number.isSafeInteger(entry.at) && entry.at > 0
   && TYPES.includes(entry.type)
+  && (entry.removed === undefined || typeof entry.removed === 'boolean')
   && (entry.emoji == null || (typeof entry.emoji === 'string' && entry.emoji.length > 0 && entry.emoji.length <= 16));
 
 export default {
@@ -31,15 +32,17 @@ export default {
     if (!Array.isArray(entries) || !entries.every(isValid)) return reply({ error: 'Invalid entries' }, 400);
 
     if (entries.length > 0) {
-      // Ids make it safe to send the same entry twice.
+      // Ids make it safe to send the same entry twice. A removal is never undone by a phone.
       await env.DB.prepare(`
-        INSERT INTO entries (id, at, type, emoji)
-        SELECT value ->> 'id', value ->> 'at', value ->> 'type', value ->> 'emoji' FROM json_each(?1)
+        INSERT INTO entries (id, at, type, emoji, removed)
+        SELECT value ->> 'id', value ->> 'at', value ->> 'type', value ->> 'emoji',
+          coalesce(value ->> 'removed', 0)
+        FROM json_each(?1)
         WHERE true
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (id) DO UPDATE SET removed = 1 WHERE excluded.removed = 1
       `).bind(JSON.stringify(entries)).run();
     }
-    const { results } = await env.DB.prepare('SELECT id, at, type, emoji FROM entries ORDER BY at').all();
-    return reply({ entries: results });
+    const { results } = await env.DB.prepare('SELECT id, at, type, emoji, removed FROM entries ORDER BY at').all();
+    return reply({ entries: results.map((entry) => ({ ...entry, removed: entry.removed === 1 })) });
   },
 };

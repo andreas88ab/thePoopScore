@@ -59,9 +59,10 @@ const player = new Audio();
 let waiting = false;
 
 async function start() {
+  const sound = player.src;
   try {
     await player.play();
-    waiting = false;
+    if (player.src === sound) waiting = false; // not if a newer sound is waiting
   } catch (error) {
     // Not allowed before a touch has ended: retrySound tries again. An aborted sound
     // was replaced by a newer one.

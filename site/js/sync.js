@@ -39,7 +39,9 @@ export async function exchange(code, entries) {
   const response = await fetch('api/sync', {
     method: 'POST',
     headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entries: entries.map(({ id, at, type, emoji }) => ({ id, at, type, emoji })) }),
+    body: JSON.stringify({
+      entries: entries.map(({ id, at, type, emoji, removed = false }) => ({ id, at, type, emoji, removed })),
+    }),
     signal: AbortSignal.timeout(15_000),
   });
   if (response.status === 401) return null;

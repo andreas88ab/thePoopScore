@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { KEY, dailyCounts, entriesOn, loadLog, mergeLogs, newEntry, saveLog } from '../../site/js/store.js';
+import { KEY, dailyCounts, entriesOn, loadLog, mergeLogs, newEntry, removeEntry, saveLog } from '../../site/js/store.js';
 
 function fakeStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
@@ -32,6 +32,16 @@ test('merging keeps every entry once, in order, and remembers what is shared', (
   const shared = (entry) => ({ ...entry, synced: true });
   assert.deepEqual(mergeLogs([a, c], [shared(b), shared(a)]), [shared(a), shared(b), c]);
   assert.deepEqual(mergeLogs([shared(a)], [a]), [shared(a)]);
+});
+
+test('a removed entry is hidden and not brought back by a copy that has not heard of it', () => {
+  const entry = { ...newEntry('poop', '⭐', 1), synced: true };
+  const [removed] = removeEntry([entry], entry.id);
+  assert.deepEqual(entriesOn([removed], new Date(1)), []);
+  assert.deepEqual(dailyCounts([removed]), []);
+  assert.equal(removed.synced, false); // so the removal is sent
+  assert.deepEqual(mergeLogs([removed], [{ ...entry, removed: false }]), [removed]);
+  assert.equal(mergeLogs([entry], [{ ...entry, removed: true }])[0].removed, true);
 });
 
 test('only entries from the same local day are shown', () => {

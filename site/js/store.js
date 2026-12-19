@@ -38,22 +38,31 @@ const newId = () =>
 export const newEntry = (type, emoji, at = Date.now()) =>
   ({ id: newId(), at, type, emoji });
 
+/** Marks an entry as removed. The mark is shared like a new entry, so it must sync again. */
+export const removeEntry = (entries, id) =>
+  entries.map((entry) => (entry.id === id ? { ...entry, removed: true, synced: false } : entry));
+
 /** Combines two copies of the log, oldest first. Nothing is ever dropped. */
 export function mergeLogs(ours, theirs) {
   const merged = new Map(ours.map((entry) => [entry.id, entry]));
-  for (const entry of theirs) merged.set(entry.id, { ...merged.get(entry.id), ...entry });
+  for (const entry of theirs) {
+    const known = merged.get(entry.id);
+    if (known?.removed && !known.synced && !entry.removed) continue; // they have not heard of it yet
+    merged.set(entry.id, { ...known, ...entry });
+  }
   return [...merged.values()].sort((a, b) => a.at - b.at);
 }
 
 /** Entries from the same local calendar day as `day`. */
 export function entriesOn(entries, day = new Date()) {
-  return entries.filter(({ at }) => new Date(at).toDateString() === day.toDateString());
+  return entries.filter(({ at, removed }) => !removed && new Date(at).toDateString() === day.toDateString());
 }
 
 /** Pees and poops per local day, newest day first. Days without any are left out. */
 export function dailyCounts(entries) {
   const days = new Map();
-  for (const { at, type } of entries) {
+  for (const { at, type, removed } of entries) {
+    if (removed) continue;
     const key = new Date(at).toDateString();
     const day = days.get(key) ?? { at, pee: 0, poop: 0 };
     day[type] += 1;
