@@ -1,11 +1,12 @@
 import { HOLD_MS, createGame } from './game.js';
 import { emojiImage, pickEmoji } from './emoji.js';
-import { entriesOn, loadLog, mergeLogs, newEntry, removeEntry, saveLog } from './store.js';
+import { loadLog, mergeLogs, newEntry, removeEntry, saveLog, visibleEntries } from './store.js';
 import { hideParty, showParty } from './party.js';
 import { playSound, retrySound, stopSound } from './sound.js';
 import { renderStats } from './stats.js';
 import { codeFrom, exchange, readFamilyCode, saveFamilyCode } from './sync.js';
 
+const RECENT = 15; // done icons shown until the parent asks for all
 const MEMORY_MS = 2000; // how long a done icon shows its emoji
 
 const doneList = document.querySelector('#done');
@@ -24,7 +25,7 @@ let ticker;
 let partyTimer;
 let wakeLock;
 let removeHold = null; // an ongoing hold on a done icon
-let shownDay;
+let showAll = false;
 let syncing = false;
 let syncAgain = false;
 let surprise; // the emoji waiting behind the active icon
@@ -73,7 +74,9 @@ function cancelRemoveHold() {
 function askToRemove({ id, at, type }) {
   removal.querySelector('img').src = `img/${type}.svg`;
   removal.querySelector('#remove-time').textContent =
-    new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    new Date(at).toLocaleString(undefined, {
+      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    });
   removal.querySelector('.confirm').onclick = () => {
     removal.close();
     entries = removeEntry(entries, id);
@@ -93,10 +96,26 @@ function showMemory(tile) {
   setTimeout(() => tile.classList.remove('remembering'), MEMORY_MS);
 }
 
+function historyButton(count) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'history';
+  button.textContent = showAll ? `Show latest ${RECENT}` : `Show all ${count}`;
+  button.addEventListener('click', () => {
+    const place = doneList.scrollTop;
+    showAll = !showAll;
+    renderLog();
+    if (showAll) doneList.scrollTop = place; // carry on where the button was
+  });
+  return button;
+}
+
 // Pee and poop mixed, newest first.
 function renderLog() {
-  shownDay = new Date().toDateString();
-  doneList.replaceChildren(...entriesOn(entries).reverse().map(doneTile));
+  const visible = visibleEntries(entries).reverse();
+  const shown = showAll ? visible : visible.slice(0, RECENT);
+  doneList.replaceChildren(...shown.map(doneTile));
+  if (visible.length > RECENT) doneList.append(historyButton(visible.length));
   doneList.scrollTop = 0;
   renderStats(stats.querySelector('tbody'), entries);
 }
@@ -159,7 +178,7 @@ async function sync() {
   try {
     const shared = await exchange(code, entries.filter((entry) => !entry.synced));
     if (shared) {
-      const visibleIds = () => entries.filter((entry) => !entry.removed).map((entry) => entry.id).join();
+      const visibleIds = () => visibleEntries(entries).map((entry) => entry.id).join();
       const before = visibleIds();
       entries = mergeLogs(entries, shared.map((entry) => ({ ...entry, synced: true })));
       saveLog(localStorage, entries);
@@ -265,21 +284,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     fingers.clear();
     cancelRemoveHold();
+    showAll = false;
     removal.close();
     stopSound();
     endParty();
   } else {
-    // Another tab may have added entries, and it may be a new day.
+    // Another tab may have added entries.
     entries = mergeLogs(entries, loadLog(localStorage));
     renderLog();
     sync();
   }
 });
-
-// Left open past midnight.
-setInterval(() => {
-  if (game.phase === 'idle' && shownDay !== new Date().toDateString()) renderLog();
-}, 60_000);
 
 window.addEventListener('online', sync);
 window.addEventListener('hashchange', sync); // the family link was opened while the app was open

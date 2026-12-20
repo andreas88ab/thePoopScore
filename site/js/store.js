@@ -53,16 +53,13 @@ export function mergeLogs(ours, theirs) {
   return [...merged.values()].sort((a, b) => a.at - b.at);
 }
 
-/** Entries from the same local calendar day as `day`. */
-export function entriesOn(entries, day = new Date()) {
-  return entries.filter(({ at, removed }) => !removed && new Date(at).toDateString() === day.toDateString());
-}
+/** Everything that has not been removed. */
+export const visibleEntries = (entries) => entries.filter(({ removed }) => !removed);
 
 /** Pees and poops per local day, newest day first. Days without any are left out. */
 export function dailyCounts(entries) {
   const days = new Map();
-  for (const { at, type, removed } of entries) {
-    if (removed) continue;
+  for (const { at, type } of visibleEntries(entries)) {
     const key = new Date(at).toDateString();
     const day = days.get(key) ?? { at, pee: 0, poop: 0 };
     day[type] += 1;
