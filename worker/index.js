@@ -1,7 +1,7 @@
 // The shared log. A phone sends the entries the server lacks and gets the whole log
 // back. Everything else is served as static files from site/.
 
-const TYPES = ['poop', 'pee'];
+const TYPES = ['poop', 'pee', 'dry-day', 'dry-night'];
 
 const reply = (body, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });

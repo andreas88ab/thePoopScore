@@ -183,7 +183,7 @@ test('statistics show the totals and each day', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Statistics' }).tap();
   const numbers = page.locator('#stats tbody tr');
-  await expect(numbers).toHaveText([/^Total31$/, /20$/, /11$/]);
+  await expect(numbers).toHaveText([/^Total3100$/, /20$/, /11$/]);
   await page.getByRole('button', { name: 'Close' }).tap();
   await expect(page.locator('#stats')).toBeHidden();
 });
@@ -258,7 +258,7 @@ test('a done icon is removed only after a full hold and a confirmation', async (
   await page.reload();
   await expect(page.locator('.done')).toHaveClass([/pee/]);
   await page.getByRole('button', { name: 'Statistics' }).tap();
-  await expect(page.locator('#stats .total')).toHaveText('Total10');
+  await expect(page.locator('#stats .total')).toHaveText('Total1000');
 });
 
 test('the latest 15 stay visible across days, and a button shows the rest', async ({ page }) => {
@@ -282,4 +282,30 @@ test('the latest 15 stay visible across days, and a button shows the rest', asyn
   await expect(done).toHaveCount(20);
   await page.getByRole('button', { name: 'Show latest 15' }).tap();
   await expect(done).toHaveCount(15);
+});
+
+test('dry days and nights are marked in the statistics and shared', async ({ browser }) => {
+  const open = async () => {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto('/#code=test-code');
+    await expect(page.locator('#sync')).toHaveText('✓');
+    await page.getByRole('button', { name: 'Statistics' }).tap();
+    return page;
+  };
+  const marks = (page, name) => page.getByRole('button', { name }); // today, then yesterday
+
+  const first = await open();
+  await marks(first, /^Dry day/).nth(1).tap();
+  await marks(first, /^Dry night/).first().tap();
+  await expect(marks(first, /^Dry day/).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(first.locator('#stats .total')).toHaveText(/11$/);
+  await expect(first.locator('#sync')).toHaveText('✓');
+  await first.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('thepoopscore:log')).entries.every((entry) => entry.synced));
+
+  const second = await open();
+  await expect(marks(second, /^Dry day/).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(marks(second, /^Dry night/).first()).toHaveAttribute('aria-pressed', 'true');
+  await marks(second, /^Dry night/).first().tap();
+  await expect(second.locator('#stats .total')).toHaveText(/10$/);
 });

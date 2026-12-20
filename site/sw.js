@@ -16,6 +16,8 @@ const FILES = [
   'js/stats.js',
   'js/store.js',
   'js/sync.js',
+  'img/dry-day.svg',
+  'img/dry-night.svg',
   'img/pee.svg',
   'img/poop.svg',
   'img/icon-192.png',

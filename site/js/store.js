@@ -56,14 +56,40 @@ export function mergeLogs(ours, theirs) {
 /** Everything that has not been removed. */
 export const visibleEntries = (entries) => entries.filter(({ removed }) => !removed);
 
-/** Pees and poops per local day, newest day first. Days without any are left out. */
-export function dailyCounts(entries) {
+/** The pees and poops: what the child is rewarded for and sees on the start screen. */
+export const successes = (entries) =>
+  visibleEntries(entries).filter(({ type }) => type === 'pee' || type === 'poop');
+
+// Marks are placed at noon, so they stay on their day whatever the clock does.
+const noon = (date, daysBack = 0) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysBack, 12).getTime();
+
+/**
+ * One row per local day, newest first. Today and yesterday are always there, so they
+ * can be marked as dry. A dry mark counts once per day, also if both parents set it.
+ */
+export function dailyCounts(entries, now = new Date()) {
   const days = new Map();
-  for (const { at, type } of visibleEntries(entries)) {
+  const dayOf = (at) => {
     const key = new Date(at).toDateString();
-    const day = days.get(key) ?? { at, pee: 0, poop: 0 };
-    day[type] += 1;
-    days.set(key, day);
+    if (!days.has(key)) days.set(key, { at: noon(new Date(at)), 'pee': 0, 'poop': 0, 'dry-day': 0, 'dry-night': 0 });
+    return days.get(key);
+  };
+  dayOf(noon(now));
+  dayOf(noon(now, 1));
+  for (const { at, type } of visibleEntries(entries)) {
+    const day = dayOf(at);
+    if (type.startsWith('dry-')) day[type] = 1;
+    else day[type] += 1;
   }
   return [...days.values()].sort((a, b) => b.at - a.at);
+}
+
+/** Sets or clears the 'dry-day' or 'dry-night' mark on the day of `at`. */
+export function toggleDry(entries, type, at) {
+  const day = new Date(at).toDateString();
+  const marks = visibleEntries(entries).filter((entry) =>
+    entry.type === type && new Date(entry.at).toDateString() === day);
+  if (marks.length === 0) return [...entries, newEntry(type, null, noon(new Date(at)))];
+  return marks.reduce((rest, { id }) => removeEntry(rest, id), entries);
 }
