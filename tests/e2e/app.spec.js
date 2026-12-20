@@ -260,3 +260,26 @@ test('a done icon is removed only after a full hold and a confirmation', async (
   await page.getByRole('button', { name: 'Statistics' }).tap();
   await expect(page.locator('#stats .total')).toHaveText('Total10');
 });
+
+test('the latest 15 stay visible across days, and a button shows the rest', async ({ page }) => {
+  await page.addInitScript(() => {
+    const hour = 60 * 60 * 1000;
+    const emoji = (i) => (i === 14 ? '🚀' : '🐶');
+    // One every 6 hours, so they span several days. Number 0 is the newest.
+    const entries = Array.from({ length: 20 }, (_, i) => ({ at: Date.now() - i * 6 * hour, type: 'pee', emoji: emoji(i) }));
+    localStorage.setItem('thepoopscore:log', JSON.stringify({ version: 1, entries: entries.reverse() }));
+  });
+  await page.goto('/');
+  const done = page.locator('.done');
+  await expect(done).toHaveCount(15);
+
+  // An icon from an earlier day still shows its emoji.
+  await done.last().tap();
+  await expect(done.last().locator('.memory')).toBeVisible();
+  await expect(done.last().locator('.memory')).toHaveAttribute('src', 'img/emoji/1f680.svg');
+
+  await page.getByRole('button', { name: 'Show all 20' }).tap();
+  await expect(done).toHaveCount(20);
+  await page.getByRole('button', { name: 'Show latest 15' }).tap();
+  await expect(done).toHaveCount(15);
+});
