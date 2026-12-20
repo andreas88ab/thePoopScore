@@ -1,6 +1,6 @@
 import { HOLD_MS, createGame } from './game.js';
 import { emojiImage, pickEmoji } from './emoji.js';
-import { loadLog, mergeLogs, newEntry, removeEntry, saveLog, visibleEntries } from './store.js';
+import { loadLog, mergeLogs, newEntry, removeEntry, saveLog, successes, toggleDry, visibleEntries } from './store.js';
 import { hideParty, showParty } from './party.js';
 import { playSound, retrySound, stopSound } from './sound.js';
 import { renderStats } from './stats.js';
@@ -96,6 +96,15 @@ function showMemory(tile) {
   setTimeout(() => tile.classList.remove('remembering'), MEMORY_MS);
 }
 
+function showStats() {
+  renderStats(stats.querySelector('tbody'), entries, (type, at) => {
+    entries = toggleDry(entries, type, at);
+    saveLog(localStorage, entries);
+    showStats();
+    sync();
+  });
+}
+
 function historyButton(count) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -112,12 +121,12 @@ function historyButton(count) {
 
 // Pee and poop mixed, newest first.
 function renderLog() {
-  const visible = visibleEntries(entries).reverse();
+  const visible = successes(entries).reverse();
   const shown = showAll ? visible : visible.slice(0, RECENT);
   doneList.replaceChildren(...shown.map(doneTile));
   if (visible.length > RECENT) doneList.append(historyButton(visible.length));
   doneList.scrollTop = 0;
-  renderStats(stats.querySelector('tbody'), entries);
+  showStats();
 }
 
 // The screen must not switch off while the icon waits for the child.
@@ -252,7 +261,10 @@ doneList.addEventListener('click', (event) => {
   if (tile) showMemory(tile);
 });
 
-document.querySelector('#open-stats').addEventListener('click', () => stats.showModal());
+document.querySelector('#open-stats').addEventListener('click', () => {
+  showStats(); // it may be a new day
+  stats.showModal();
+});
 syncMark.addEventListener('click', () => connect.showModal());
 
 connect.querySelector('form').addEventListener('submit', (event) => {
